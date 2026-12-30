@@ -337,7 +337,7 @@ async function loadData(targetPage = null) {
 
 let pageTransitionTimeout;
 function showPage(page) {
-  if (!['attendance','payroll','karyawan','settings'].includes(page)) page = 'attendance';
+  if (!['attendance','payroll','karyawan','settings','datakaryawan'].includes(page)) page = 'attendance';
   document.querySelectorAll('.nav button, .b-nav-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.page === page);
   });

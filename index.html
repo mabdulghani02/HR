@@ -62,6 +62,7 @@
     <div class="nav">
       <button data-page="attendance" onclick="showPage('attendance')"><i class="fa-solid fa-fingerprint"></i> Absensi</button>
       <button data-page="payroll" onclick="showPage('payroll')"><i class="fa-solid fa-wallet"></i> Daftar Gaji</button>
+      <button data-page="datakaryawan" onclick="showPage('datakaryawan')"><i class="fa-solid fa-id-card"></i> Data Karyawan</button>
       <button data-page="karyawan" onclick="showPage('karyawan')"><i class="fa-solid fa-users-gear"></i> Manajemen Karyawan</button>
       <button data-page="settings" onclick="showPage('settings')"><i class="fa-solid fa-sliders"></i> Pengaturan Sistem</button>
     </div>
@@ -91,6 +92,7 @@
 <script defer src="fitur_karyawan.js?v=1.0"></script>
 <!-- Cetak slip gaji thermal (dialog cetak + Bluetooth langsung). Harus SETELAH app.js dan fitur_karyawan.js -->
 <script defer src="fitur_slip_thermal.js?v=1.2"></script>
+<script defer src="fitur_hr.js?v=1.4"></script>
 
 <script>
   if ('serviceWorker' in navigator) {
