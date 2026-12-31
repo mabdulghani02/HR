@@ -205,3 +205,90 @@ window.renderSlipPages = function () {
   $('hrSlipPanel')?.querySelector('.panel-title')?.insertAdjacentHTML('afterend',
     '<button class="btn btn-primary" style="margin-bottom:10px" onclick="hrExport(...hrPeriod().slice(0,2))">Ekspor Rekap Excel</button>');
 };
+
+// Input kasbon banyak karyawan sekaligus
+const _hrKasbon = window.renderKasbonTable;
+window.renderKasbonTable = function () {
+  _hrKasbon();
+  const form = $('kasbonForm');
+  if (!form || $('hrBulk')) return;
+  const names = (DB.masterSalary || []).filter(e => e.aktif !== false).map(e => e.nama);
+  form.closest('.panel').insertAdjacentHTML('beforebegin', `<div class="panel" id="hrBulk">
+    <div class="panel-title">Input Kasbon Sekaligus</div>
+    <label>Tanggal<input type="date" id="hrBulkTgl" value="${today()}" style="width:100%;padding:8px"></label>
+    <label>Keterangan<input type="text" id="hrBulkKet" placeholder="Keperluan..." style="width:100%;padding:8px;margin-bottom:10px"></label>
+    ${names.map(n => `<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><span style="flex:1">${escapeHtml(n)}</span>
+      <input type="number" inputmode="numeric" class="hrBulkNom" data-nama="${escapeHtml(n)}" placeholder="0" style="width:45%;padding:8px"></div>`).join('')}
+    <button class="btn btn-primary" id="hrBulkBtn" onclick="hrBulkSave()">Simpan Semua</button></div>`);
+};
+window.hrBulkSave = async function () {
+  const tanggal = $('hrBulkTgl').value, keterangan = $('hrBulkKet').value.trim() || '-';
+  const data = [...document.querySelectorAll('.hrBulkNom')].filter(x => Number(x.value) > 0)
+    .map(x => ({ tanggal, nama: x.dataset.nama, nominal: Number(x.value), keterangan }));
+  if (!tanggal || !data.length) return showToast('Isi tanggal dan minimal satu nominal.');
+  $('hrBulkBtn').disabled = true;
+  const { error } = await db.from('advances').insert(data);
+  if (error) { $('hrBulkBtn').disabled = false; return showToast('Gagal: ' + error.message); }
+  showToast(`${data.length} kasbon tersimpan.`);
+  loadData('payroll');
+};
+
+// Unggah kasbon dari Excel
+let _hrXls = [];
+const _hrKasbon2 = window.renderKasbonTable;
+window.renderKasbonTable = function () {
+  _hrKasbon2();
+  const bulk = $('hrBulk');
+  if (!bulk || $('hrXlsPanel')) return;
+  bulk.insertAdjacentHTML('beforebegin', `<div class="panel" id="hrXlsPanel"><div class="panel-title">Unggah Kasbon dari Excel</div>
+    <button class="btn" onclick="hrTemplate()">Unduh Template</button>
+    <input type="file" accept=".xlsx,.xls,.csv" onchange="hrReadXls(this)" style="display:block;margin:10px 0"><div id="hrXlsInfo"></div></div>`);
+};
+window.hrTemplate = function () {
+  const names = (DB.masterSalary || []).filter(e => e.aktif !== false).map(e => [today(), e.nama, '', '']);
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet([['Tanggal', 'Nama', 'Nominal', 'Keterangan'], ...names]);
+  ws['!cols'] = [{ wch: 12 }, { wch: 24 }, { wch: 14 }, { wch: 24 }];
+  XLSX.utils.book_append_sheet(wb, ws, 'Kasbon');
+  XLSX.writeFile(wb, 'Template_Kasbon.xlsx');
+};
+const hrTgl = v => {
+  if (typeof v === 'number') return new Date(Math.round((v - 25569) * 86400000)).toISOString().slice(0, 10);
+  const s = String(v).trim(), m = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+  const iso = m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : s;
+  const d = new Date(iso);
+  return /^\d{4}-\d{2}-\d{2}$/.test(iso) && !isNaN(d) && d.toISOString().startsWith(iso) ? iso : '';
+};
+window.hrReadXls = async function (input) {
+  const file = input.files[0];
+  if (!file) return;
+  let rows;
+  try {
+    const wb = XLSX.read(await file.arrayBuffer());
+    rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+  } catch (e) { return showToast('File tidak bisa dibaca.'); }
+  const kunci = r => [String(r.tanggal).slice(0, 10), cleanText(r.nama), Number(r.nominal), r.keterangan || '-'].join('|');
+  const ada = new Set((DB.advances || []).map(kunci)), salah = [];
+  let dobel = 0;
+  _hrXls = [];
+  rows.forEach((r, i) => {
+    if (r.Nominal === '') return;
+    const emp = hrEmp(r.Nama), tanggal = hrTgl(r.Tanggal), nominal = Number(r.Nominal);
+    if (!emp || !tanggal || !(nominal > 0)) return salah.push(`Baris ${i + 2}: ${!emp ? 'nama tidak dikenal' : !tanggal ? 'tanggal salah' : 'nominal salah'}`);
+    const data = { tanggal, nama: emp.nama, nominal, keterangan: String(r.Keterangan || '-') };
+    if (ada.has(kunci(data))) dobel++; else _hrXls.push(data);
+  });
+  const total = _hrXls.reduce((t, d) => t + d.nominal, 0);
+  $('hrXlsInfo').innerHTML = `<p><b>${_hrXls.length} kasbon, total Rp ${formatNum(total)}</b><br>${dobel} sudah pernah tercatat (dilewati)</p>` +
+    _hrXls.map(d => `<div>${d.tanggal} · ${escapeHtml(d.nama)} · Rp ${formatNum(d.nominal)}</div>`).join('') +
+    salah.map(x => `<div style="color:#dc2626">${x}</div>`).join('') +
+    (_hrXls.length ? '<button class="btn btn-primary" id="hrXlsBtn" style="margin-top:10px" onclick="hrXlsSave()">Masukkan ke Kasbon</button>' : '');
+  input.value = '';
+};
+window.hrXlsSave = async function () {
+  $('hrXlsBtn').disabled = true;
+  const { error } = await db.from('advances').insert(_hrXls);
+  if (error) { $('hrXlsBtn').disabled = false; return showToast('Gagal: ' + error.message); }
+  showToast(`${_hrXls.length} kasbon masuk.`);
+  loadData('payroll');
+};
